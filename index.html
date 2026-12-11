@@ -573,15 +573,19 @@ function shell(html){
     const pendingDp = state.admin?.pendingDp?.length || 0;
     const pendingByRoute = { "#/admin-stores": pendingStores, "#/admin-delivery-partners": pendingDp };
     const isDashboard = state.route === "#/admin-dashboard";
-    const navSelect = `<select onchange="go(this.value)" class="md:hidden w-full sm:w-56 shrink-0 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-semibold bg-white">
-        ${visibleAdminNavItems().map(item=>{
-          if (Array.isArray(item)){
-            const [r,l] = item;
-            return `<option value="${r}" ${state.route===r?'selected':''}>${l}${pendingByRoute[r]?' 🔴 ('+pendingByRoute[r]+' pending)':''}</option>`;
-          }
-          return `<optgroup label="${item.label}">${item.children.map(([r,l])=>`<option value="${r}" ${state.route===r?'selected':''}>${l}</option>`).join("")}</optgroup>`;
+    const navItems = [];
+    visibleAdminNavItems().forEach(item=>{
+      if (Array.isArray(item)) navItems.push(item);
+      else item.children.forEach(ch=>navItems.push(ch));
+    });
+    const navSelect = `<div id="admin-mobile-nav" class="md:hidden relative w-full sm:w-auto sm:max-w-[60%] min-w-0 flex gap-2 overflow-x-auto no-scrollbar pb-1">
+        ${navItems.map(([r,l])=>{
+          const active = state.route===r;
+          const pend = pendingByRoute[r];
+          return `<a href="${r}" ${active?'data-active="1"':''} class="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-semibold border transition ${active?'bg-brand-600 text-white border-brand-600 shadow-card':'bg-white text-slate-600 border-slate-200 hover:border-brand-400'}">${l}${pend?`<span class="min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center ${active?'bg-white text-brand-700':'bg-red-500 text-white'}">${pend}</span>`:''}</a>`;
         }).join("")}
-      </select>`;
+      </div>`;
+    setTimeout(()=>{ const a=document.querySelector('#admin-mobile-nav [data-active="1"]'); if(a){ const c=a.parentElement; c.scrollLeft = a.offsetLeft - c.clientWidth/2 + a.clientWidth/2; } },0);
     const searchBar = isDashboard ? `<div class="relative flex-1 min-w-0">
       <input id="admin-global-search" oninput="filterAdminGlobalSearch()" placeholder="Search orders, stores, customers, or delivery partners..." class="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm"/>
       <div id="admin-global-search-results" class="hidden absolute z-30 left-0 right-0 mt-1 bg-white rounded-xl shadow-pop border border-slate-100 max-h-96 overflow-y-auto"></div>
