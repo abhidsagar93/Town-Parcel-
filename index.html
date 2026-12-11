@@ -578,20 +578,18 @@ function shell(html){
       if (Array.isArray(item)) navItems.push(item);
       else item.children.forEach(ch=>navItems.push(ch));
     });
-    const navSelect = `<div id="admin-mobile-nav" class="md:hidden relative w-full sm:w-auto sm:max-w-[60%] min-w-0 flex gap-2 overflow-x-auto no-scrollbar pb-1">
-        ${navItems.map(([r,l])=>{
+    const navSelect = `<div id="admin-mobile-nav" class="w-full min-w-0">${scrollRow(navItems.map(([r,l])=>{
           const active = state.route===r;
           const pend = pendingByRoute[r];
           return `<a href="${r}" ${active?'data-active="1"':''} class="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-semibold border transition ${active?'bg-brand-600 text-white border-brand-600 shadow-card':'bg-white text-slate-600 border-slate-200 hover:border-brand-400'}">${l}${pend?`<span class="min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center ${active?'bg-white text-brand-700':'bg-red-500 text-white'}">${pend}</span>`:''}</a>`;
-        }).join("")}
-      </div>`;
-    setTimeout(()=>{ const a=document.querySelector('#admin-mobile-nav [data-active="1"]'); if(a){ const c=a.parentElement; c.scrollLeft = a.offsetLeft - c.clientWidth/2 + a.clientWidth/2; } },0);
+        }).join(""))}</div>`;
+    setTimeout(()=>{ const a=document.querySelector('#admin-mobile-nav [data-active="1"]'); if(a){ const c=a.parentElement; c.style.position='relative'; c.scrollLeft = a.offsetLeft - c.clientWidth/2 + a.clientWidth/2; } },0);
     const searchBar = isDashboard ? `<div class="relative flex-1 min-w-0">
       <input id="admin-global-search" oninput="filterAdminGlobalSearch()" placeholder="Search orders, stores, customers, or delivery partners..." class="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm"/>
       <div id="admin-global-search-results" class="hidden absolute z-30 left-0 right-0 mt-1 bg-white rounded-xl shadow-pop border border-slate-100 max-h-96 overflow-y-auto"></div>
     </div>` : "";
-    const mobileNav = `<div class="mb-4 no-print flex flex-col sm:flex-row gap-2 sm:items-start">${navSelect}${searchBar}</div>`;
-    return `${headerBar()}<div class="max-w-7xl mx-auto px-4 pb-10 flex gap-6 items-start"><div class="no-print contents">${adminSidebar(state.route)}</div><main class="flex-1 min-w-0 py-2 print-area">${mobileNav}${html}</main></div>${bottomNav()}`;
+    const mobileNav = `<div class="mb-4 no-print flex flex-col gap-3">${navSelect}${searchBar}</div>`;
+    return `${headerBar()}<div class="max-w-7xl mx-auto px-4 pb-10 flex gap-6 items-start"><main class="flex-1 min-w-0 py-2 print-area">${mobileNav}${html}</main></div>${bottomNav()}`;
   }
   return `${headerBar()}<main class="max-w-6xl mx-auto px-4">${html}</main>${siteFooter()}${bottomNav()}`;
 }
