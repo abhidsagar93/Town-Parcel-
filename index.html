@@ -772,6 +772,7 @@ function statCard(label, value, ic, href, valueClass){
 // ---------------------------------------------------------------------
 async function render(){
   const r = state.route;
+  if (r !== "#/promotions"){ document.body.style.overflow = ""; if (typeof shortsObserver!=="undefined" && shortsObserver){ shortsObserver.disconnect(); shortsObserver = null; } }
   try {
     if (r === "#/home") return renderShell(shell(await viewHome()));
     if (r === "#/login") return renderShell(shell(viewLogin()));
@@ -1163,45 +1164,102 @@ function storyCircles(ads){
     ${storyCircle("#/stores", "Nearby<br/>Stores", s0 ? (s0.logo_url || s0.cover_url || s0.image_url) : null, "from-brand-400 to-brand-700", "🏬", state.stores.length || "")}
   </section>`;
 }
-// ---- Featured Promotions page: vertical 9:16 image & video ads ----
-function reelCard(ad){
-  return `<a href="${adDestination(ad)}" class="tp-reel-card relative block w-full aspect-[9/16] rounded-3xl overflow-hidden bg-slate-900 shadow-card">
-    ${ad.video_url
-      ? `<video src="${ad.video_url}" poster="${ad.image_url||''}" muted loop playsinline preload="metadata" class="tp-ad-video absolute inset-0 w-full h-full object-cover"></video>
-         <button type="button" onclick="toggleAdSound(event,this)" aria-label="Turn sound on" class="absolute top-3 right-3 z-20 w-10 h-10 rounded-full bg-black/60 hover:bg-black/75 text-white text-lg flex items-center justify-center backdrop-blur">🔇</button>`
-      : `<img src="${ad.image_url}" alt="${escapeHtml(ad.title)}" loading="lazy" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()"/>`}
-    <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/5 to-transparent pointer-events-none"></div>
-    <div class="absolute inset-x-0 bottom-0 p-4 sm:p-5 text-white pointer-events-none">
-      ${ad.stores?.name ? `<span class="inline-block text-[10px] sm:text-xs font-bold uppercase tracking-wide bg-accent-500 px-2.5 py-0.5 rounded-full mb-2">${escapeHtml(ad.stores.name)}</span>` : ""}
-      <div class="font-display font-bold text-xl leading-tight line-clamp-3">${escapeHtml(ad.title)}</div>
-      <div class="mt-3 inline-flex items-center gap-1 bg-white text-ink text-sm font-bold px-4 py-2 rounded-full">Shop now ${icon('chevronRight','w-4 h-4')}</div>
+// ---- Featured Promotions: full-screen vertical feed (YouTube Shorts style) ----
+let shortsObserver = null, shortsSoundOn = false;
+function shortCard(ad, i){
+  const store = ad.stores?.name || "";
+  const media = ad.video_url
+    ? `<video src="${ad.video_url}" poster="${ad.image_url||''}" muted loop playsinline preload="${i<2?'auto':'metadata'}" onclick="shortsTogglePlay(this)" class="tp-short-video absolute inset-0 w-full h-full object-cover"></video>
+       <div class="tp-short-paused hidden absolute inset-0 flex items-center justify-center pointer-events-none"><span class="w-16 h-16 rounded-full bg-black/50 text-white text-3xl flex items-center justify-center">▶</span></div>`
+    : `<img src="${ad.image_url}" alt="${escapeHtml(ad.title)}" class="absolute inset-0 w-full h-full object-cover" ${i>1?'loading="lazy"':''} onerror="this.remove()"/>`;
+  return `<section class="tp-short h-[100dvh] w-full snap-start snap-always flex items-center justify-center">
+    <div class="relative h-full w-full sm:h-[calc(100dvh-32px)] sm:w-auto sm:aspect-[9/16] sm:rounded-3xl overflow-hidden bg-slate-900">
+      ${media}
+      <div class="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/60 to-transparent pointer-events-none"></div>
+      <div class="absolute inset-x-0 bottom-0 h-72 bg-gradient-to-t from-black/85 via-black/40 to-transparent pointer-events-none"></div>
+      <div class="absolute right-3 bottom-32 z-10 flex flex-col items-center gap-5 text-white">
+        ${ad.video_url ? `<button type="button" onclick="shortsToggleSound()" class="tp-short-sound flex flex-col items-center gap-1"><span class="w-12 h-12 rounded-full bg-black/45 backdrop-blur flex items-center justify-center text-xl">${shortsSoundOn?'🔊':'🔇'}</span><span class="text-[11px] font-semibold">${shortsSoundOn?'Sound':'Muted'}</span></button>` : ""}
+        <button type="button" onclick="shareShort('${ad.id}', ${JSON.stringify(ad.title).replace(/"/g,'&quot;')})" class="flex flex-col items-center gap-1"><span class="w-12 h-12 rounded-full bg-black/45 backdrop-blur flex items-center justify-center text-xl">↗</span><span class="text-[11px] font-semibold">Share</span></button>
+        <a href="${adDestination(ad)}" class="flex flex-col items-center gap-1"><span class="w-12 h-12 rounded-full bg-accent-500 flex items-center justify-center">${icon('store','w-6 h-6')}</span><span class="text-[11px] font-semibold">Store</span></a>
+      </div>
+      <div class="absolute left-0 right-20 bottom-0 z-10 p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-white">
+        ${store ? `<div class="flex items-center gap-2 mb-2"><span class="w-8 h-8 rounded-full bg-white text-brand-700 font-display font-extrabold flex items-center justify-center text-sm">${escapeHtml(store.charAt(0).toUpperCase())}</span><span class="font-bold text-sm">${escapeHtml(store)}</span></div>` : ""}
+        <div class="font-display font-bold text-lg sm:text-xl leading-snug line-clamp-3">${escapeHtml(ad.title)}</div>
+        <a href="${adDestination(ad)}" class="mt-3 inline-flex items-center gap-1 bg-white text-ink text-sm font-bold px-5 py-2.5 rounded-full shadow-pop">Shop now ${icon('chevronRight','w-4 h-4')}</a>
+      </div>
     </div>
-  </a>`;
+  </section>`;
 }
-let reelObserver = null;
-function setupReelObserver(){
-  if (reelObserver) reelObserver.disconnect();
-  if (!("IntersectionObserver" in window)) return;
-  reelObserver = new IntersectionObserver(entries=>{
+function shortsFeed(){ return document.getElementById("shorts-feed"); }
+function shortsTogglePlay(v){
+  const ov = v.parentElement.querySelector(".tp-short-paused");
+  if (v.paused){ v.play().catch(()=>{}); ov?.classList.add("hidden"); }
+  else { v.pause(); ov?.classList.remove("hidden"); }
+}
+function shortsToggleSound(){
+  shortsSoundOn = !shortsSoundOn;
+  document.querySelectorAll(".tp-short-sound").forEach(b=>{
+    b.children[0].textContent = shortsSoundOn ? "🔊" : "🔇";
+    b.children[1].textContent = shortsSoundOn ? "Sound" : "Muted";
+  });
+  const cur = shortsCurrentVideo();
+  if (cur){ cur.muted = !shortsSoundOn; cur.play().catch(()=>{}); }
+}
+function shortsCurrentVideo(){
+  const f = shortsFeed(); if (!f) return null;
+  const idx = Math.round(f.scrollTop / Math.max(1, f.clientHeight));
+  return f.children[idx]?.querySelector("video") || null;
+}
+function shortsStep(dir){ const f = shortsFeed(); if (f) f.scrollBy({ top: dir * f.clientHeight, behavior: "smooth" }); }
+async function shareShort(id, title){
+  const url = location.origin + location.pathname + "#/promotions";
+  try {
+    if (navigator.share) await navigator.share({ title: "Town Parcel", text: title, url });
+    else { await navigator.clipboard.writeText(url); toast("Link copied"); }
+  } catch(e){}
+}
+function setupShorts(){
+  const f = shortsFeed(); if (!f) return;
+  document.body.style.overflow = "hidden";
+  if (shortsObserver) shortsObserver.disconnect();
+  shortsObserver = new IntersectionObserver(entries=>{
     entries.forEach(en=>{
       const v = en.target.querySelector("video"); if (!v) return;
-      if (en.isIntersecting && en.intersectionRatio >= 0.6) v.play().catch(()=>{});
-      else { v.pause(); if (!v.muted){ v.muted = true; const b = en.target.querySelector("button"); if (b) b.textContent = "🔇"; } }
+      if (en.isIntersecting && en.intersectionRatio >= 0.65){
+        v.muted = !shortsSoundOn;
+        v.currentTime = 0;
+        v.play().catch(()=>{ v.muted = true; v.play().catch(()=>{}); });
+        en.target.querySelector(".tp-short-paused")?.classList.add("hidden");
+      } else { v.pause(); }
     });
-  }, { threshold:[0, 0.6, 1] });
-  document.querySelectorAll(".tp-reel-card").forEach(el=>reelObserver.observe(el));
+  }, { root: f, threshold: [0, 0.65, 1] });
+  [...f.children].forEach(sec=>shortsObserver.observe(sec));
 }
+document.addEventListener("keydown", e=>{
+  if (state.route !== "#/promotions") return;
+  if (e.key === "ArrowDown"){ e.preventDefault(); shortsStep(1); }
+  if (e.key === "ArrowUp"){ e.preventDefault(); shortsStep(-1); }
+  if (e.key === " " ){ const v = shortsCurrentVideo(); if (v){ e.preventDefault(); shortsTogglePlay(v); } }
+});
 async function viewPromotions(){
   const ads = await loadActiveAds();
-  setTimeout(setupReelObserver, 80);
-  return `<div class="pt-4">
-    <div class="flex items-center gap-3 mb-4">
-      <a href="#/home" class="w-9 h-9 rounded-full bg-white shadow-card flex items-center justify-center" aria-label="Back">${icon('back','w-4 h-4')}</a>
-      <div><h1 class="font-display font-extrabold text-xl sm:text-2xl text-ink">Featured Promotions</h1><p class="text-xs sm:text-sm text-slate-500">Running now at your local stores</p></div>
+  setTimeout(setupShorts, 60);
+  return `<div class="fixed inset-0 z-[60] bg-black">
+    <div class="absolute top-0 inset-x-0 z-20 flex items-center gap-3 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 pointer-events-none">
+      <a href="#/home" aria-label="Back" class="pointer-events-auto w-10 h-10 rounded-full bg-black/45 backdrop-blur text-white flex items-center justify-center">${icon('back','w-5 h-5')}</a>
+      <span class="text-white font-display font-bold text-lg drop-shadow">Promotions</span>
     </div>
-    ${ads.length
-      ? `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 max-w-[420px] sm:max-w-none mx-auto">${ads.map(reelCard).join("")}</div>`
-      : emptyState("No promotions running right now","Check back soon for offers from local stores.")}
+    ${ads.length ? `
+      <div id="shorts-feed" class="h-[100dvh] w-full overflow-y-scroll snap-y snap-mandatory no-scrollbar overscroll-contain">${ads.map(shortCard).join("")}</div>
+      ${ads.length>1 ? `<div class="hidden sm:flex flex-col gap-3 absolute right-6 top-1/2 -translate-y-1/2 z-20">
+        <button type="button" onclick="shortsStep(-1)" aria-label="Previous" class="w-12 h-12 rounded-full bg-white/15 hover:bg-white/25 text-white text-xl flex items-center justify-center">▲</button>
+        <button type="button" onclick="shortsStep(1)" aria-label="Next" class="w-12 h-12 rounded-full bg-white/15 hover:bg-white/25 text-white text-xl flex items-center justify-center">▼</button>
+      </div>` : ""}`
+    : `<div class="h-full flex flex-col items-center justify-center text-center text-white px-8">
+        <div class="text-5xl mb-3">🎬</div><div class="font-bold text-lg">No promotions running right now</div>
+        <div class="text-sm text-white/60 mt-1">Check back soon for offers from local stores.</div>
+        <a href="#/home" class="mt-6 bg-white text-ink font-bold px-6 py-2.5 rounded-full">Back to home</a>
+      </div>`}
   </div>`;
 }
 function homeShopSections(ads, extra){
