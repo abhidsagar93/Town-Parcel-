@@ -839,7 +839,7 @@ function requireAuth(role, fn){
 // ---------------------------------------------------------------------
 async function viewHome(){
   await loadFeaturedProducts();
-  if (!state.profile){ await loadAllProducts(); return homeGuest(); }
+  if (!state.profile){ const [ads] = await Promise.all([loadActiveAds(), loadAllProducts()]); return homeGuest(ads); }
   if (state.profile.role === "customer") return await homeCustomer();
   go(dashboardRoute());
   return loadingScreen();
@@ -1010,16 +1010,23 @@ function activeCoupons(){
   const now = Date.now();
   return (state.coupons||[]).filter(c=>c.is_active && (!c.expires_at || new Date(c.expires_at).getTime()>now)).slice(0,6);
 }
-function offersSection(ads){
-  const coupons = activeCoupons();
-  if (!ads.length && !coupons.length) return "";
-  const adCards = ads.map(ad=>`<a href="${adDestination(ad)}" class="group relative block w-[290px] sm:w-[340px] h-40 sm:h-44 shrink-0 rounded-3xl overflow-hidden shadow-card hover:shadow-pop transition bg-gradient-to-br from-brand-600 to-brand-800">
+function adPromoCard(ad){
+  return `<a href="${adDestination(ad)}" class="group relative block w-[85vw] max-w-[440px] sm:w-[440px] h-44 sm:h-52 shrink-0 rounded-3xl overflow-hidden shadow-card hover:shadow-pop transition bg-gradient-to-br from-brand-600 to-brand-800">
       <img src="${ad.image_url}" alt="${escapeHtml(ad.title)}" loading="lazy" class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-300" onerror="this.remove()"/>
       <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent"></div>
       <div class="absolute inset-x-0 bottom-0 p-4 text-white">
         ${ad.stores?.name ? `<span class="inline-block text-[10px] font-bold uppercase tracking-wide bg-accent-500 px-2 py-0.5 rounded-full mb-1.5">${escapeHtml(ad.stores.name)}</span>` : ""}
         <div class="font-display font-bold text-base leading-tight line-clamp-2">${escapeHtml(ad.title)}</div>
-      </div></a>`);
+      </div></a>`;
+}
+function promotionsStrip(ads){
+  if (!ads || !ads.length) return "";
+  return `<section class="mt-9 sm:mt-12">${sectionHead("Featured Promotions","Running now at your local stores")}${scrollRow(ads.map(adPromoCard).join(""))}</section>`;
+}
+function offersSection(ads){
+  const coupons = activeCoupons();
+  if (!coupons.length) return "";
+
   const couponCards = coupons.map(c=>{
     const label = c.discount_type==='percent' ? `${Number(c.discount_value)}% OFF` : `${money(c.discount_value)} OFF`;
     const dest = c.store_id ? `#/store/${c.store_id}` : "#/stores";
@@ -1038,7 +1045,7 @@ function offersSection(ads){
     </div>`;
   });
   return `<section class="mt-9 sm:mt-12">${sectionHead("Special Offers","Store promotions and coupon codes")}
-    ${scrollRow([...adCards, ...couponCards].join(""))}</section>`;
+    ${scrollRow(couponCards.join(""))}</section>`;
 }
 function recentlyAddedSection(){
   const list = (state.allProducts||[]).slice(0,10);
@@ -1050,6 +1057,7 @@ function recentlyAddedSection(){
 function homeShopSections(ads, extra){
   return `
   <section class="mt-5 sm:mt-6">${heroPromo()}</section>
+  ${promotionsStrip(ads)}
   <section class="mt-9 sm:mt-12">${sectionHead("Shop by Category","Everything your neighbourhood sells","#/categories")}${categoryGrid(8)}</section>
   ${nearbyStoresSection()}
   ${bestSellersSection()}
@@ -1057,8 +1065,8 @@ function homeShopSections(ads, extra){
   ${recentlyAddedSection()}
   ${extra||""}`;
 }
-function homeGuest(){
-  return homeShopSections([], `<section class="mt-9 sm:mt-12">${deliveryPricingCard()}</section>`);
+function homeGuest(ads){
+  return homeShopSections(ads||[], `<section class="mt-9 sm:mt-12">${deliveryPricingCard()}</section>`);
 }
 async function homeCustomer(){
   await loadMasterOrders();
@@ -2684,6 +2692,31 @@ function deliveryChargeForStoreCount(n){
   if (n <= 8) return Number(s.delivery_tier_5_8||199);
   return Number(s.delivery_tier_9plus||249);
 }
+// GST per product — mirrors the database trigger apply_item_gst():
+// tax-exclusive items: GST added on top; tax-inclusive items: GST already inside the price.
+// Splits a master order's GST into the part added on top of prices vs. already included in them.
+function masterGstSplit(m){
+  const total = Number(m.tax_amount)||0;
+  const kids = (m.orders||[]).filter(o=>!["rejected","cancelled"].includes(o.status));
+  const added = kids.length ? kids.reduce((a,o)=>a+Number(o.gst_added ?? o.tax_amount ?? 0),0) : total;
+  return { added: Math.round(added*100)/100, included: Math.max(0, Math.round((total-added)*100)/100) };
+}
+function cartGst(groups){
+  let gstAdded = 0, gstIncluded = 0;
+  groups.forEach(g=>g.items.forEach(c=>{
+    const p = c.products || {};
+    const rate = Number(p.gst_rate)||0;
+    if (!p.gst_applicable || rate<=0) return;
+    const line = Number(p.price)*c.quantity;
+    if (p.tax_inclusive) gstIncluded += Math.round(line*rate/(100+rate)*100)/100;
+    else gstAdded += Math.round(line*rate/100*100)/100;
+  }));
+  return { gstAdded: Math.round(gstAdded*100)/100, gstIncluded: Math.round(gstIncluded*100)/100 };
+}
+function gstSummaryRows(gstAdded, gstIncluded){
+  return `${gstAdded>0?`<div class="flex justify-between"><span class="text-slate-500">GST</span><span>${money(gstAdded)}</span></div>`:""}
+    ${gstIncluded>0?`<div class="text-[11px] text-slate-400">Prices include GST of ${money(gstIncluded)} on some items.</div>`:""}`;
+}
 function cartTotals(){
   const groups = cartByStore();
   const subtotal = groups.reduce((a,g)=>a+g.subtotal, 0);
@@ -2696,12 +2729,13 @@ function cartTotals(){
     couponDiscount = appliedCoupon.discount_type === 'percent' ? Math.round(subtotal * appliedCoupon.discount_value / 100 * 100)/100 : appliedCoupon.discount_value;
     if (appliedCoupon.max_discount) couponDiscount = Math.min(couponDiscount, appliedCoupon.max_discount);
   }
-  const total = subtotal + deliveryFee + marketplaceFee - couponDiscount;
-  return { subtotal, deliveryFee, deliveryCharge, marketplaceFee, isFree, couponDiscount, total, groups };
+  const { gstAdded, gstIncluded } = cartGst(groups);
+  const total = subtotal + deliveryFee + marketplaceFee + gstAdded - couponDiscount;
+  return { subtotal, deliveryFee, deliveryCharge, marketplaceFee, isFree, couponDiscount, gstAdded, gstIncluded, total, groups };
 }
 function viewCart(){
   if (!state.cart.length) return `<div class="py-20">${emptyState("Your cart is empty","Browse stores to add items.")}<div class="text-center"><a href="#/stores" class="text-brand-600 font-semibold">Browse Stores →</a></div></div>`;
-  const { subtotal, deliveryFee, marketplaceFee, isFree, couponDiscount, total, groups } = cartTotals();
+  const { subtotal, deliveryFee, marketplaceFee, isFree, couponDiscount, gstAdded, gstIncluded, total, groups } = cartTotals();
   return `<div class="pt-6">
     <h1 class="text-xl font-bold mb-1">Your Cart</h1><div class="text-sm text-slate-500 mb-4">${groups.length} store${groups.length!==1?'s':''}</div>
     ${groups.map(g=>`<div class="mb-4">
@@ -2729,6 +2763,7 @@ function viewCart(){
       <div class="flex justify-between"><span class="text-slate-500">Subtotal (all stores)</span><span>${money(subtotal)}</span></div>
       <div class="flex justify-between"><span class="text-slate-500">Delivery Fee <span class="text-[10px]">(${groups.length} store${groups.length!==1?'s':''})</span></span><span>${isFree?'<span class="text-brand-600 font-semibold">FREE</span>':money(deliveryFee)}</span></div>
       <div class="flex justify-between"><span class="text-slate-500">Marketplace Fee</span><span>${money(marketplaceFee)}</span></div>
+      ${gstSummaryRows(gstAdded, gstIncluded)}
       ${couponDiscount>0?`<div class="flex justify-between text-brand-600"><span>Coupon (${escapeHtml(appliedCoupon.code)})</span><span>-${money(couponDiscount)}</span></div>`:""}
       <div class="flex justify-between font-bold text-base border-t border-slate-100 pt-2"><span>Total</span><span>${money(total)}</span></div>
       <div class="text-[11px] text-slate-400">One payment, one delivery trip — even with multiple stores. Cash on Delivery adds a ₹${state.settings.cod_handling_fee} handling fee, shown at checkout.</div>
@@ -2762,11 +2797,11 @@ function selectedCheckoutAddress(){
 }
 function viewCheckout(){
   if (!state.cart.length){ go("#/cart"); return ""; }
-  const { subtotal, deliveryFee, marketplaceFee, isFree, couponDiscount, groups } = cartTotals();
+  const { subtotal, deliveryFee, marketplaceFee, isFree, couponDiscount, gstAdded, gstIncluded, groups } = cartTotals();
   const addr = selectedCheckoutAddress();
   if (addr) checkoutSelectedAddressId = addr.id;
   const codFee = checkoutPaymentMethod === "cod" ? Number(state.settings.cod_handling_fee||10) : 0;
-  const total = subtotal + deliveryFee + marketplaceFee + codFee - couponDiscount;
+  const total = subtotal + deliveryFee + marketplaceFee + codFee + gstAdded - couponDiscount;
   return `<div class="pt-6 max-w-lg mx-auto">
     <h1 class="text-xl font-bold mb-4">Checkout</h1>
     <div class="bg-white rounded-2xl shadow-card p-4 mb-4">
@@ -2804,7 +2839,7 @@ function viewCheckout(){
       <div class="flex justify-between"><span class="text-slate-500">Marketplace Fee</span><span>${money(marketplaceFee)}</span></div>
       ${codFee>0?`<div class="flex justify-between"><span class="text-slate-500">COD Handling Fee</span><span>${money(codFee)}</span></div>`:""}
       ${couponDiscount>0?`<div class="flex justify-between text-brand-600"><span>Coupon Discount</span><span>-${money(couponDiscount)}</span></div>`:""}
-      <div class="text-[11px] text-slate-400">Tax (if applicable) is calculated automatically and shown on your invoice after the order is placed.</div>
+      ${gstSummaryRows(gstAdded, gstIncluded)}
       <div class="flex justify-between font-bold text-base border-t border-slate-100 pt-2"><span>Grand Total</span><span>${money(total)}</span></div>
     </div>
     <button onclick="placeOrder()" class="w-full bg-brand-600 text-white rounded-xl py-3 font-semibold hover:bg-brand-700">Place Order</button>
@@ -3140,7 +3175,7 @@ function viewMasterOrderDetail(masterId){
         <div class="flex justify-between text-slate-500 text-sm"><span>Delivery Fee</span><span>${m.is_free_delivery?'<span class="text-brand-600 font-semibold">FREE</span>':money(m.delivery_fee)}</span></div>
         <div class="flex justify-between text-slate-500 text-sm"><span>Marketplace Fee</span><span>${money(m.marketplace_fee_amount)}</span></div>
         ${m.cod_fee_amount>0?`<div class="flex justify-between text-slate-500 text-sm"><span>COD Handling Fee</span><span>${money(m.cod_fee_amount)}</span></div>`:""}
-        ${m.tax_amount>0?`<div class="flex justify-between text-slate-500 text-sm"><span>GST</span><span>${money(m.tax_amount)}</span></div>`:""}
+        ${(()=>{ const g=masterGstSplit(m); return (g.added>0?`<div class="flex justify-between text-slate-500 text-sm"><span>GST</span><span>${money(g.added)}</span></div>`:"")+(g.included>0?`<div class="text-[11px] text-slate-400">Item prices include GST of ${money(g.included)}.</div>`:""); })()}
         ${m.coupon_discount>0?`<div class="flex justify-between text-brand-600 text-sm"><span>Coupon (${escapeHtml(m.coupon_code||"")})</span><span>-${money(m.coupon_discount)}</span></div>`:""}
         <div class="flex justify-between font-bold border-t border-slate-100 pt-2"><span>Total</span><span>${money(m.total)}</span></div>
       </div>
@@ -3473,7 +3508,7 @@ async function downloadMasterInvoice(masterId){
       <tr><td colspan="4">Delivery Fee</td><td style="text-align:right">${m.is_free_delivery?'FREE':money(m.delivery_fee)}</td></tr>
       <tr><td colspan="4">Marketplace Fee</td><td style="text-align:right">${money(m.marketplace_fee_amount)}</td></tr>
       ${m.cod_fee_amount>0?`<tr><td colspan="4">COD Handling Fee</td><td style="text-align:right">${money(m.cod_fee_amount)}</td></tr>`:""}
-      ${m.tax_amount>0?`<tr><td colspan="4">GST</td><td style="text-align:right">${money(m.tax_amount)}</td></tr>`:""}
+      ${(()=>{ const g=masterGstSplit(m); return (g.added>0?`<tr><td colspan="4">GST</td><td style="text-align:right">${money(g.added)}</td></tr>`:"")+(g.included>0?`<tr><td colspan="4" style="color:#888;font-size:11px">Item prices include GST of ${money(g.included)}</td><td></td></tr>`:""); })()}
       ${m.coupon_discount>0?`<tr style="color:#158a46"><td colspan="4">Coupon Discount${m.coupon_code?' ('+escapeHtml(m.coupon_code)+')':''}</td><td style="text-align:right">-${money(m.coupon_discount)}</td></tr>`:""}
       <tr class="tot"><td colspan="4">Total Paid</td><td style="text-align:right">${money(m.total)}</td></tr>
     </tbody></table>
