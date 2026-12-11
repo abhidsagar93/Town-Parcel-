@@ -5691,31 +5691,24 @@ function renderAddProductPage(){
       <div><label class="text-xs font-medium text-slate-600 mb-1 block">Cost Price (₹) — private, not shown to customers</label>
         <input type="number" step="0.01" min="0" value="${s.cost_price}" oninput="addProductState.cost_price=this.value" placeholder="Your purchase/production cost" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand-200 mb-3"/></div>
       <div class="border-t border-slate-100 pt-3 space-y-3">
-        <div class="flex items-center justify-between">
+        ${(()=>{ const r = productCategoryGstRate(s); return `
+        <div class="flex items-center justify-between bg-slate-50 rounded-xl p-3">
           <div>
-            <div class="text-sm font-medium">GST Applicable</div>
-            <div class="text-xs text-slate-400">Is this product subject to GST?</div>
+            <div class="text-sm font-medium">GST</div>
+            <div class="text-xs text-slate-400">${s.category_id ? 'Set by Town Parcel for this category' : 'Choose a category to see the GST rate'}</div>
           </div>
-          <button type="button" onclick="addProductState.gst_applicable=!addProductState.gst_applicable;renderAddProductInPlace()" class="w-12 h-6 rounded-full transition-colors ${s.gst_applicable?'bg-brand-600':'bg-slate-300'} flex items-center px-1">
-            <div class="w-4 h-4 bg-white rounded-full shadow transition-transform ${s.gst_applicable?'translate-x-6':'translate-x-0'}"></div>
-          </button>
+          <span class="text-sm font-bold px-3 py-1 rounded-full ${r>0?'bg-brand-600 text-white':'bg-slate-200 text-slate-600'}">${r>0 ? r+'%' : 'No GST'}</span>
         </div>
-        ${s.gst_applicable ? `
-        <div class="grid grid-cols-2 gap-3">
-          <div><label class="text-xs font-medium text-slate-600 mb-1 block">GST Rate</label>
-            <select onchange="addProductState.gst_rate=Number(this.value);refreshPreview()" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand-200">
-              ${GST_RATES.map(r=>`<option value="${r}" ${Number(s.gst_rate)===r?'selected':''}>${r}%</option>`).join('')}
-            </select></div>
-          <div><label class="text-xs font-medium text-slate-600 mb-1 block">HSN Code</label>
-            <input value="${escapeHtml(s.hsn_code)}" oninput="addProductState.hsn_code=this.value" placeholder="e.g. 0401" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand-200"/></div>
-        </div>
+        ${r>0 ? `
+        <div><label class="text-xs font-medium text-slate-600 mb-1 block">HSN Code</label>
+          <input value="${escapeHtml(s.hsn_code)}" oninput="addProductState.hsn_code=this.value" placeholder="e.g. 0401" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand-200"/></div>
         <div class="flex items-center justify-between">
-          <div><div class="text-sm font-medium">Tax Inclusive</div><div class="text-xs text-slate-400">Is the selling price tax-inclusive?</div></div>
+          <div><div class="text-sm font-medium">Tax Inclusive</div><div class="text-xs text-slate-400">${s.tax_inclusive ? 'Your selling price already includes GST' : 'GST will be added on top of your selling price at checkout'}</div></div>
           <button type="button" onclick="addProductState.tax_inclusive=!addProductState.tax_inclusive;renderAddProductInPlace()" class="w-12 h-6 rounded-full transition-colors ${s.tax_inclusive?'bg-brand-600':'bg-slate-300'} flex items-center px-1">
             <div class="w-4 h-4 bg-white rounded-full shadow transition-transform ${s.tax_inclusive?'translate-x-6':'translate-x-0'}"></div>
           </button>
         </div>
-        <div class="bg-amber-50 rounded-xl p-3 text-[10px] text-amber-700">⚠ Please confirm the correct HSN code with your tax professional. Town Parcel does not verify HSN codes.</div>` : ''}
+        <div class="bg-amber-50 rounded-xl p-3 text-[10px] text-amber-700">⚠ Please confirm the correct HSN code with your tax professional. Town Parcel does not verify HSN codes.</div>` : ''}`; })()}
       </div>
     </div>`;
 
@@ -6026,6 +6019,11 @@ async function publishAddProduct(){
   }
 }
 
+function productCategoryGstRate(st){
+  const cat = state.categories.find(c=>c.id===st.category_id)
+    || (state.store ? state.categories.find(c=>c.id===state.store.category_id) : null);
+  return Number(cat?.gst_percent)||0;
+}
 function buildAddProductPayload(status){
   const s = addProductState;
   const disc = (s.mrp && s.price && Number(s.mrp)>Number(s.price)) ? Number(((1-Number(s.price)/Number(s.mrp))*100).toFixed(2)) : 0;
@@ -8146,6 +8144,7 @@ function viewAdminCategories(){
     <h1 class="text-xl font-bold mb-1">Categories</h1>
     <p class="text-xs text-slate-400 mb-4">Set a default commission % and GST % per category — different categories carry different margins and different government tax slabs, so they shouldn't share one flat rate. New stores are pre-filled with their category's commission when admin approves them, and can still be adjusted per store from the Stores page.</p>
     ${adminNav("#/admin-categories")}
+    <div class="bg-brand-50 text-brand-700 rounded-2xl p-3 mb-3 text-xs font-medium">GST % here applies to <b>every product in that category</b> across all stores — saving a new rate updates those products immediately. Set 0 for GST-exempt categories.</div>
     <div class="bg-amber-50 text-amber-700 rounded-2xl p-3 mb-4 text-xs">These GST % values are sensible starting points, not tax advice — please verify actual applicable rates for each category with your CA/GST filing before relying on them.</div>
     <div class="overflow-x-auto bg-white rounded-2xl shadow-card">
       <table class="w-full text-sm">
