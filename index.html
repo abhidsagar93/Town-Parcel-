@@ -1015,19 +1015,72 @@ function activeCoupons(){
   return (state.coupons||[]).filter(c=>c.is_active && (!c.expires_at || new Date(c.expires_at).getTime()>now)).slice(0,6);
 }
 function adPromoCard(ad){
-  return `<a href="${adDestination(ad)}" class="group relative block w-[85vw] max-w-[440px] sm:w-[440px] h-44 sm:h-52 shrink-0 rounded-3xl overflow-hidden shadow-card hover:shadow-pop transition bg-gradient-to-br from-brand-600 to-brand-800">
+  return `<a href="${adDestination(ad)}" class="group relative block w-full aspect-[16/9] sm:aspect-[21/9] rounded-3xl overflow-hidden shadow-card bg-gradient-to-br from-brand-600 to-brand-800">
       ${ad.video_url
-        ? `<video src="${ad.video_url}" poster="${ad.image_url||''}" autoplay muted loop playsinline preload="metadata" class="absolute inset-0 w-full h-full object-cover"></video><span class="absolute top-3 right-3 z-10 bg-black/60 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">▶ Video</span>`
+        ? `<video src="${ad.video_url}" poster="${ad.image_url||''}" muted loop playsinline preload="metadata" class="tp-ad-video absolute inset-0 w-full h-full object-cover"></video>
+           <button type="button" onclick="toggleAdSound(event,this)" aria-label="Turn sound on" class="absolute bottom-3 right-3 z-20 w-10 h-10 rounded-full bg-black/60 hover:bg-black/75 text-white text-lg flex items-center justify-center backdrop-blur">🔇</button>`
         : `<img src="${ad.image_url}" alt="${escapeHtml(ad.title)}" loading="lazy" class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-300" onerror="this.remove()"/>`}
-      <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent pointer-events-none"></div>
-      <div class="absolute inset-x-0 bottom-0 p-4 text-white">
-        ${ad.stores?.name ? `<span class="inline-block text-[10px] font-bold uppercase tracking-wide bg-accent-500 px-2 py-0.5 rounded-full mb-1.5">${escapeHtml(ad.stores.name)}</span>` : ""}
-        <div class="font-display font-bold text-base leading-tight line-clamp-2">${escapeHtml(ad.title)}</div>
+      <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent pointer-events-none"></div>
+      <div class="absolute inset-x-0 bottom-0 p-4 sm:p-6 pr-16 text-white pointer-events-none">
+        ${ad.stores?.name ? `<span class="inline-block text-[10px] sm:text-xs font-bold uppercase tracking-wide bg-accent-500 px-2.5 py-0.5 rounded-full mb-1.5">${escapeHtml(ad.stores.name)}</span>` : ""}
+        <div class="font-display font-bold text-lg sm:text-2xl leading-tight line-clamp-2">${escapeHtml(ad.title)}</div>
       </div></a>`;
 }
 function promotionsStrip(ads){
   if (!ads || !ads.length) return "";
-  return `<section class="mt-9 sm:mt-12">${sectionHead("Featured Promotions","Running now at your local stores")}${scrollRow(ads.map(adPromoCard).join(""))}</section>`;
+  setTimeout(()=>startPromoCarousel(ads.length), 60);
+  return `<section class="mt-9 sm:mt-12">${sectionHead("Featured Promotions","Running now at your local stores")}
+    <div class="relative">
+      <div id="promo-track" onscroll="promoOnScroll()" class="flex overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-smooth rounded-3xl">
+        ${ads.map(ad=>`<div class="w-full shrink-0 snap-center">${adPromoCard(ad)}</div>`).join("")}
+      </div>
+      ${ads.length>1 ? `<button type="button" onclick="promoGo(-1)" aria-label="Previous" class="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 shadow-pop items-center justify-center hover:bg-white">${icon('chevronLeft','w-5 h-5')}</button>
+      <button type="button" onclick="promoGo(1)" aria-label="Next" class="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 shadow-pop items-center justify-center hover:bg-white">${icon('chevronRight','w-5 h-5')}</button>
+      <div class="flex justify-center gap-1.5 mt-3">${ads.map((_,i)=>`<button type="button" onclick="promoGo(${i},true)" aria-label="Show ad ${i+1}" class="promo-dot h-2 rounded-full transition-all ${i===0?'w-6 bg-brand-600':'w-2 bg-slate-300'}"></button>`).join("")}</div>` : ""}
+    </div>
+  </section>`;
+}
+// ---- Featured Promotions slider: one ad at a time, auto-advances, only the visible video plays ----
+let promoTimer = null, promoIndex = 0, promoScrollT = null;
+function promoTrack(){ return document.getElementById("promo-track"); }
+function promoSync(){
+  const t = promoTrack(); if (!t) return;
+  promoIndex = Math.round(t.scrollLeft / Math.max(1, t.clientWidth));
+  document.querySelectorAll(".promo-dot").forEach((d,i)=>{ d.className = `promo-dot h-2 rounded-full transition-all ${i===promoIndex?'w-6 bg-brand-600':'w-2 bg-slate-300'}`; });
+  [...t.children].forEach((slide,i)=>{
+    const v = slide.querySelector("video"); if (!v) return;
+    if (i===promoIndex){ v.play().catch(()=>{}); }
+    else { v.pause(); if (!v.muted){ v.muted = true; const b = slide.querySelector("button"); if (b) b.textContent = "🔇"; } }
+  });
+}
+function promoOnScroll(){ clearTimeout(promoScrollT); promoScrollT = setTimeout(promoSync, 120); }
+function promoGo(n, absolute){
+  const t = promoTrack(); if (!t) return;
+  const count = t.children.length;
+  const next = absolute ? n : (promoIndex + n + count) % count;
+  t.scrollTo({ left: next * t.clientWidth, behavior: "smooth" });
+}
+function startPromoCarousel(count){
+  if (promoTimer) clearInterval(promoTimer);
+  promoIndex = 0;
+  promoSync();
+  if (count < 2) return;
+  promoTimer = setInterval(()=>{
+    const t = promoTrack();
+    if (!t){ clearInterval(promoTimer); promoTimer = null; return; }
+    const v = t.children[promoIndex]?.querySelector("video");
+    if (v && !v.muted && !v.paused) return; // someone is watching with sound — don't slide away
+    promoGo(1);
+  }, 6000);
+}
+function toggleAdSound(e, btn){
+  e.preventDefault(); e.stopPropagation();
+  const v = btn.parentElement.querySelector("video"); if (!v) return;
+  document.querySelectorAll("video.tp-ad-video").forEach(o=>{ if (o!==v && !o.muted){ o.muted = true; const b = o.parentElement.querySelector("button"); if (b) b.textContent = "🔇"; } });
+  v.muted = !v.muted;
+  if (!v.muted){ v.currentTime = v.currentTime; v.play().catch(()=>{}); }
+  btn.textContent = v.muted ? "🔇" : "🔊";
+  btn.setAttribute("aria-label", v.muted ? "Turn sound on" : "Turn sound off");
 }
 function offersSection(ads){
   const coupons = activeCoupons();
