@@ -485,9 +485,12 @@ function locationButton(cls){
 }
 function headerCategoryRow(){
   if (!state.categories.length) return "";
+  const chip = (href, label, active) => `<a href="${href}" ${active?'data-active="1"':''} class="shrink-0 whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition ${active?'bg-brand-600 text-white shadow-card':'bg-[#F1F5F3] text-ink hover:bg-brand-50 hover:text-brand-700'}">${label}</a>`;
+  setTimeout(()=>{ const a=document.querySelector('#header-cat-row [data-active="1"]'); if(a){ const c=a.parentElement; c.scrollLeft = a.offsetLeft - c.clientWidth/2 + a.clientWidth/2; } },0);
   return `<div class="max-w-6xl mx-auto px-3 sm:px-4 pb-2">
-    <div class="flex gap-2 overflow-x-auto no-scrollbar">
-      ${state.categories.map(c=>`<a href="#/stores" onclick="pendingCategoryFilter='${c.id}'" class="shrink-0 whitespace-nowrap px-3.5 py-1.5 rounded-full bg-[#F1F5F3] text-xs sm:text-sm font-semibold text-ink hover:bg-brand-50 hover:text-brand-700 transition">${escapeHtml(c.name)}</a>`).join("")}
+    <div id="header-cat-row" class="relative flex gap-2 overflow-x-auto no-scrollbar">
+      ${chip("#/stores", "All Stores", state.route === "#/stores")}
+      ${state.categories.map(c=>chip(`#/category/${c.id}`, escapeHtml(c.name), state.route === `#/category/${c.id}`)).join("")}
     </div>
   </div>`;
 }
@@ -784,7 +787,8 @@ async function render(){
     if (r === "#/register-staff") return renderShell(shell(viewRegisterStaff()));
     if (r === "#/register-store") return renderShell(shell(viewRegisterStore()));
     if (r === "#/register-rider") return renderShell(shell(viewRegisterRider()));
-    if (r === "#/stores") return renderShell(shell(viewStores()));
+    if (r === "#/stores"){ pendingCategoryFilter = null; return renderShell(shell(viewStores())); }
+    if (r.startsWith("#/category/")){ pendingCategoryFilter = r.split("/")[2] || null; return renderShell(shell(viewStores())); }
     if (r === "#/promotions") return renderShell(shell(await viewPromotions()));
     if (r.startsWith("#/search/")) return renderShell(shell(await viewSearchResults(r.split("/").slice(2).join("/"))));
     if (r.startsWith("#/store/")) return renderShell(shell(await viewStoreDetail(r.split("/")[2])));
@@ -871,7 +875,7 @@ async function viewHome(){
 function categoryGridHorizontal(limit){
   const list = limit ? state.categories.slice(0, limit) : state.categories;
   return `<div class="flex gap-4 overflow-x-auto no-scrollbar pb-1">
-    ${list.map(c => `<a href="#/stores" onclick="pendingCategoryFilter='${c.id}'" class="w-16 shrink-0 flex flex-col items-center gap-2">
+    ${list.map(c => `<a href="#/category/${c.id}" class="w-16 shrink-0 flex flex-col items-center gap-2">
       <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-brand-50 flex items-center justify-center text-2xl hover:bg-brand-100 transition">${c.icon_emoji||"🛍️"}</div>
       <div class="text-[11px] text-center text-slate-600 leading-tight">${escapeHtml(c.name)}</div>
     </a>`).join("")}
@@ -926,7 +930,7 @@ function heroPromo(){
 }
 function categoryTile(c){
   const emoji = c.icon_emoji || "🛍️";
-  return `<a href="#/stores" onclick="pendingCategoryFilter='${c.id}'" class="group flex flex-col items-center gap-1.5 sm:gap-2 text-center">
+  return `<a href="#/category/${c.id}" class="group flex flex-col items-center gap-1.5 sm:gap-2 text-center">
     <div class="relative w-full aspect-square rounded-2xl sm:rounded-3xl overflow-hidden bg-gradient-to-br from-brand-50 to-accent-50 shadow-card group-hover:shadow-pop group-hover:-translate-y-0.5 transition duration-200">
       <span class="absolute inset-0 flex items-center justify-center text-3xl sm:text-5xl">${emoji}</span>
       ${c.image_url ? `<img src="${c.image_url}" alt="${escapeHtml(c.name)}" loading="lazy" class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-300" onerror="this.remove()"/>` : ""}
@@ -936,7 +940,7 @@ function categoryTile(c){
 }
 function categoryChips(){
   if (!state.categories.length) return "";
-  return scrollRow(state.categories.map(c=>`<a href="#/stores" onclick="pendingCategoryFilter='${c.id}'" class="shrink-0 whitespace-nowrap px-5 py-2.5 rounded-full bg-white border border-slate-200 shadow-card text-sm font-semibold text-ink hover:border-brand-500 hover:text-brand-700 hover:bg-brand-50 transition">${escapeHtml(c.name)}</a>`).join(""));
+  return scrollRow(state.categories.map(c=>`<a href="#/category/${c.id}" class="shrink-0 whitespace-nowrap px-5 py-2.5 rounded-full bg-white border border-slate-200 shadow-card text-sm font-semibold text-ink hover:border-brand-500 hover:text-brand-700 hover:bg-brand-50 transition">${escapeHtml(c.name)}</a>`).join(""));
 }
 function categoryGrid(limit){
   const list = limit ? state.categories.slice(0, limit) : state.categories;
@@ -2568,16 +2572,14 @@ function riderRegSuccess(){
 function viewStores(){
   const q = (storeSearchQuery||"").toLowerCase();
   let list = state.stores;
+  const cat = pendingCategoryFilter ? state.categories.find(c=>c.id===pendingCategoryFilter) : null;
   if (pendingCategoryFilter) list = list.filter(s=>s.category_id === pendingCategoryFilter);
   if (q) list = list.filter(s=> s.name.toLowerCase().includes(q));
   return `<div class="pt-6">
-    <button onclick="pendingCategoryFilter=null;storeSearchQuery='';render()" class="text-sm text-slate-500 mb-3 flex items-center gap-1">${icon('back','w-4 h-4')} Reset filters</button>
-    <h1 class="text-xl font-bold mb-4">All Stores</h1>
-    <div class="flex gap-2 overflow-x-auto no-scrollbar mb-5 pb-1">
-      <button onclick="pendingCategoryFilter=null;render()" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold ${!pendingCategoryFilter?'bg-brand-600 text-white':'bg-slate-100 text-slate-600'}">All</button>
-      ${state.categories.map(c=>`<button onclick="pendingCategoryFilter='${c.id}';render()" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold ${pendingCategoryFilter===c.id?'bg-brand-600 text-white':'bg-slate-100 text-slate-600'}">${c.icon_emoji} ${escapeHtml(c.name)}</button>`).join("")}
-    </div>
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">${list.map(storeCard).join("") || emptyStoresState()}</div>
+    ${cat || q ? `<a href="#/stores" onclick="storeSearchQuery=''" class="text-sm text-slate-500 mb-3 inline-flex items-center gap-1">${icon('back','w-4 h-4')} All stores</a>` : ""}
+    <h1 class="font-display font-extrabold text-xl sm:text-2xl text-ink mb-1">${cat ? `${cat.icon_emoji||""} ${escapeHtml(cat.name)}` : "All Stores"}</h1>
+    <p class="text-sm text-slate-500 mb-5">${list.length} store${list.length!==1?"s":""}${cat ? " in this category" : " delivering in Sagara"}</p>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">${list.map(storeCard).join("") || (cat ? emptyState("No stores in "+escapeHtml(cat.name)+" yet","New stores are added regularly — check back soon.") : emptyStoresState())}</div>
   </div>`;
 }
 async function viewStoreDetail(storeId){
