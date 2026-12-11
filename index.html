@@ -910,6 +910,10 @@ function categoryTile(c){
     <div class="text-[11px] sm:text-sm font-semibold text-ink leading-tight line-clamp-2">${escapeHtml(c.name)}</div>
   </a>`;
 }
+function categoryChips(){
+  if (!state.categories.length) return "";
+  return scrollRow(state.categories.map(c=>`<a href="#/stores" onclick="pendingCategoryFilter='${c.id}'" class="shrink-0 whitespace-nowrap px-5 py-2.5 rounded-full bg-white border border-slate-200 shadow-card text-sm font-semibold text-ink hover:border-brand-500 hover:text-brand-700 hover:bg-brand-50 transition">${escapeHtml(c.name)}</a>`).join(""));
+}
 function categoryGrid(limit){
   const list = limit ? state.categories.slice(0, limit) : state.categories;
   return `<div class="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-8 gap-x-3 gap-y-4 sm:gap-x-4 sm:gap-y-5">${list.map(categoryTile).join("")}</div>`;
@@ -1012,8 +1016,10 @@ function activeCoupons(){
 }
 function adPromoCard(ad){
   return `<a href="${adDestination(ad)}" class="group relative block w-[85vw] max-w-[440px] sm:w-[440px] h-44 sm:h-52 shrink-0 rounded-3xl overflow-hidden shadow-card hover:shadow-pop transition bg-gradient-to-br from-brand-600 to-brand-800">
-      <img src="${ad.image_url}" alt="${escapeHtml(ad.title)}" loading="lazy" class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-300" onerror="this.remove()"/>
-      <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent"></div>
+      ${ad.video_url
+        ? `<video src="${ad.video_url}" poster="${ad.image_url||''}" autoplay muted loop playsinline preload="metadata" class="absolute inset-0 w-full h-full object-cover"></video><span class="absolute top-3 right-3 z-10 bg-black/60 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">▶ Video</span>`
+        : `<img src="${ad.image_url}" alt="${escapeHtml(ad.title)}" loading="lazy" class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-300" onerror="this.remove()"/>`}
+      <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent pointer-events-none"></div>
       <div class="absolute inset-x-0 bottom-0 p-4 text-white">
         ${ad.stores?.name ? `<span class="inline-block text-[10px] font-bold uppercase tracking-wide bg-accent-500 px-2 py-0.5 rounded-full mb-1.5">${escapeHtml(ad.stores.name)}</span>` : ""}
         <div class="font-display font-bold text-base leading-tight line-clamp-2">${escapeHtml(ad.title)}</div>
@@ -1058,7 +1064,7 @@ function homeShopSections(ads, extra){
   return `
   <section class="mt-5 sm:mt-6">${heroPromo()}</section>
   ${promotionsStrip(ads)}
-  <section class="mt-9 sm:mt-12">${sectionHead("Shop by Category","Everything your neighbourhood sells","#/categories")}${categoryGrid(8)}</section>
+  <section class="mt-9 sm:mt-12">${sectionHead("Shop by Category","Everything your neighbourhood sells","#/categories")}${categoryChips()}</section>
   ${nearbyStoresSection()}
   ${bestSellersSection()}
   ${offersSection(ads)}
@@ -4184,6 +4190,37 @@ async function optimizeImage(file, profileName, onProgress){
 }
 
 let productImageUploadsInFlight = 0;
+async function uploadVideoFile(file, bucket){
+  if (!file) return null;
+  const okTypes = ["video/mp4","video/webm","video/quicktime"];
+  if (file.type && !okTypes.includes(file.type)) throw new Error("Please choose an MP4, WebM or MOV video.");
+  if (file.size > 30*1024*1024) throw new Error("This video is larger than 30 MB — please trim or compress it.");
+  const ext = (file.name.split('.').pop() || 'mp4').toLowerCase();
+  const path = `${state.profile.id}/${Date.now()}-video.${ext}`;
+  const { error } = await sb.storage.from(bucket).upload(path, file, { cacheControl:'3600', upsert:false, contentType: file.type || 'video/mp4' });
+  if (error) throw error;
+  return sb.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+}
+// Grabs a frame from a video file to use as its cover image.
+function videoPosterFile(file){
+  return new Promise((resolve, reject)=>{
+    const url = URL.createObjectURL(file);
+    const v = document.createElement("video");
+    v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url;
+    const fail = ()=>{ URL.revokeObjectURL(url); reject(new Error("Couldn't read a cover from this video — please add an image too.")); };
+    v.onerror = fail;
+    v.onloadedmetadata = ()=>{ v.currentTime = Math.min(1, (v.duration||2)/2); };
+    v.onseeked = ()=>{
+      try {
+        const w = Math.min(1280, v.videoWidth||1280), h = Math.round(w * (v.videoHeight||720) / (v.videoWidth||1280));
+        const c = document.createElement("canvas"); c.width = w; c.height = h;
+        c.getContext("2d").drawImage(v, 0, 0, w, h);
+        c.toBlob(b=>{ URL.revokeObjectURL(url); if (!b) return fail(); resolve(new File([b], "cover.jpg", { type:"image/jpeg" })); }, "image/jpeg", 0.85);
+      } catch(e){ fail(); }
+    };
+    setTimeout(()=>{ if (!v.videoWidth) fail(); }, 15000);
+  });
+}
 async function uploadImageFile(file, bucket, profileName){
   if (!file) return null;
   profileName = profileName || 'default';
@@ -8565,7 +8602,11 @@ async function viewAdminAdvertisements(){
       <div class="font-semibold text-sm mb-3">Create Advertisement</div>
       <form id="admin-ad-form" class="space-y-3">
         <div><label class="text-xs text-slate-500 mb-1 block">Title</label><input required name="title" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"/></div>
-        <div><label class="text-xs text-slate-500 mb-1 block">Image</label><input required type="file" accept="image/*" name="image" class="w-full text-sm"/></div>
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div><label class="text-xs text-slate-500 mb-1 block">Image <span class="text-slate-400">(or video cover)</span></label><input type="file" accept="image/*" name="image" class="w-full text-sm"/></div>
+          <div><label class="text-xs text-slate-500 mb-1 block">Video <span class="text-slate-400">(optional · MP4/WebM/MOV · max 30 MB)</span></label><input type="file" accept="video/mp4,video/webm,video/quicktime" name="video" class="w-full text-sm"/></div>
+        </div>
+        <p class="text-[11px] text-slate-400 -mt-1">Add an image, a video, or both. Videos play muted and on loop on the homepage; if you skip the image, a cover is taken from the video automatically. Keep videos short (5–20 seconds) so they load fast on mobile data.</p>
         <div class="grid grid-cols-2 gap-3">
           <div><label class="text-xs text-slate-500 mb-1 block">Store (optional)</label><select name="store_id" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"><option value="">— None —</option>${state.stores.map(s=>`<option value="${s.id}">${escapeHtml(s.name)}</option>`).join("")}</select></div>
           <div><label class="text-xs text-slate-500 mb-1 block">Product (optional)</label><input name="product_id" placeholder="Product ID (optional)" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"/></div>
@@ -8582,7 +8623,7 @@ async function viewAdminAdvertisements(){
     <div class="space-y-3">${list.map(a=>{
       const isCurrentlyRunning = a.is_active && a.start_date <= today && a.end_date >= today;
       return `<div class="bg-white rounded-2xl shadow-card p-4 flex gap-3">
-      <img src="${a.image_url}" class="w-16 h-16 rounded-xl object-cover shrink-0"/>
+      <div class="relative w-16 h-16 shrink-0"><img src="${a.image_url}" class="w-16 h-16 rounded-xl object-cover"/>${a.video_url?`<span class="absolute bottom-1 left-1 bg-black/70 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">▶ VIDEO</span>`:""}</div>
       <div class="flex-1 min-w-0">
         <div class="font-semibold text-sm truncate">${escapeHtml(a.title)}</div>
         <div class="text-xs text-slate-400">${a.stores?.name?escapeHtml(a.stores.name)+' • ':''}${fmtDate(a.start_date)} → ${fmtDate(a.end_date)}</div>
@@ -8596,11 +8637,18 @@ document.addEventListener("submit", async (e)=>{
   if (e.target.id === "admin-ad-form"){
     e.preventDefault();
     const fd = new FormData(e.target);
-    const file = fd.get("image");
+    const img = fd.get("image"), vid = fd.get("video");
+    const hasImg = img && img.size > 0, hasVid = vid && vid.size > 0;
+    if (!hasImg && !hasVid) return toast("Add an image or a video for this ad","err");
+    const btn = e.target.querySelector('button[type="submit"]');
+    if (btn){ btn.disabled = true; btn.textContent = hasVid ? "Uploading video…" : "Uploading…"; }
     try {
-      const imageUrl = await uploadImageFile(file, "ad-images", "ad");
+      let videoUrl = null, imageUrl = null;
+      if (hasVid) videoUrl = await uploadVideoFile(vid, "ad-images");
+      if (hasImg) imageUrl = await uploadImageFile(img, "ad-images", "ad");
+      else imageUrl = await uploadImageFile(await videoPosterFile(vid), "ad-images", "ad");
       const { error } = await sb.from("advertisements").insert({
-        title: fd.get("title"), image_url: imageUrl,
+        title: fd.get("title"), image_url: imageUrl, video_url: videoUrl,
         store_id: fd.get("store_id") || null, product_id: fd.get("product_id") || null,
         start_date: fd.get("start_date"), end_date: fd.get("end_date"),
         created_by: state.profile.id,
@@ -8608,7 +8656,10 @@ document.addEventListener("submit", async (e)=>{
       if (error) throw error;
       toast("Advertisement created");
       render();
-    } catch(err){ toast(err.message,"err"); }
+    } catch(err){
+      toast(err.message,"err");
+      if (btn){ btn.disabled = false; btn.textContent = "Create Advertisement"; }
+    }
   }
 });
 async function adminToggleAd(id, makeActive){
